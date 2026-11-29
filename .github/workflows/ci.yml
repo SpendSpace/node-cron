@@ -1,10 +1,22 @@
 name: CI
 
+# Triggers are deliberately narrow. Previously this ran on `push: ["**"]` AND
+# `pull_request`, so every commit on a branch with an open PR was built twice:
+# once for the branch tip and once for the PR merge result. The PR run is the
+# one that gates merging and tests the merged result, so the branch push is the
+# redundant half. Use the Actions tab ("Run workflow") for CI on a branch that
+# has no PR yet.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+# A new push supersedes the previous run for the same ref; do not pay for both.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
