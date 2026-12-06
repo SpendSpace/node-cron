@@ -312,6 +312,44 @@ async function runWeeklyBudgetSummary() {
 cron.schedule("00 14 * * 0", runWeeklyBudgetSummary);
 
 /**
+ * Social video posting (social-media repo, its own Railway service).
+ * The service writes a script, renders the video and posts it to Facebook + Instagram.
+ * It answers 202 right away and works in the background (rendering takes a minute or two).
+ * Posting itself is switched on/off on the social service (SOCIAL_POSTING_ENABLED).
+ */
+const SOCIAL_SERVICE_URL = process.env.SOCIAL_SERVICE_URL;
+
+async function runSocialPost() {
+  console.log(`[${new Date().toISOString()}] Triggering social post...`);
+
+  if (!SOCIAL_SERVICE_URL) {
+    console.log(`[${new Date().toISOString()}] Social post skipped — SOCIAL_SERVICE_URL not set`);
+    return;
+  }
+  if (!CRON_SECRET) {
+    console.error("CRON_SECRET not configured");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${SOCIAL_SERVICE_URL}/cron/run`, {
+      method: "POST",
+      headers: {
+        "x-cron-secret": CRON_SECRET,
+        "Content-Type": "application/json",
+      },
+    });
+    const text = await response.text();
+    console.log(`[${new Date().toISOString()}] Social post trigger: ${response.status} ${text}`);
+  } catch (error) {
+    console.error(`[${new Date().toISOString()}] Social post trigger error:`, error);
+  }
+}
+
+// Social posts - twice a day at 11:30 and 19:30 US Eastern (follows daylight saving)
+cron.schedule("30 11,19 * * *", runSocialPost, { timezone: "America/New_York" });
+
+/**
  * Blog Content Generation (Outrank-Style SEO)
  * Auto-generates blog post drafts on Monday and Thursday
  *
@@ -870,6 +908,12 @@ app.post("/trigger/blog/publish", verifyCronSecret, async (req, res) => {
   }
 });
 
+// Manual social post trigger (same as the scheduled run)
+app.post("/trigger/social", verifyCronSecret, async (req, res) => {
+  await runSocialPost();
+  res.json({ success: true, message: "Social run triggered (runs in the background on the social service)" });
+});
+
 // Start HTTP server
 app.listen(PORT, () => {
   console.log(
@@ -878,5 +922,5 @@ app.listen(PORT, () => {
 });
 
 console.log(
-  `[${new Date().toISOString()}] Cron service started. Budget alerts: 9:00 UTC daily, SimpleFIN sync: every 6h (:00), Lunch Flow sync: every 6h (:30), Weekly summary: 14:00 UTC Sundays, Blog generation: SUSPENDED. Data syncs: ${SYNC_ENABLED ? "ENABLED" : "DISABLED (SYNC_ENABLED=false)"}.`,
+  `[${new Date().toISOString()}] Cron service started. Budget alerts: 9:00 UTC daily, SimpleFIN sync: every 6h (:00), Lunch Flow sync: every 6h (:30), Weekly summary: 14:00 UTC Sundays, Blog generation: SUSPENDED, Social posts: 11:30 & 19:30 ET${SOCIAL_SERVICE_URL ? "" : " (SOCIAL_SERVICE_URL not set)"}. Data syncs: ${SYNC_ENABLED ? "ENABLED" : "DISABLED (SYNC_ENABLED=false)"}.`,
 );
